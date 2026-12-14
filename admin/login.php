@@ -25,7 +25,7 @@
 		$sql = "SELECT * FROM admin WHERE username = '$escaped_username'";
 		$query = $conn->query($sql);
 
-		if(!$query || !($query instanceof mysqli_result) || $query->num_rows < 1){
+		if(!$query || !is_db_result($query) || $query->num_rows < 1){
 			$_SESSION['error'] = 'Cannot find account with the username';
 		}
 		else{

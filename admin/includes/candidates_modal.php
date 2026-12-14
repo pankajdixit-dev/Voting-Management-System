@@ -51,10 +51,12 @@
                         <?php
                           $sql = "SELECT * FROM positions";
                           $query = $conn->query($sql);
-                          while($row = $query->fetch_assoc()){
-                            echo "
-                              <option value='".$row['id']."'>".$row['description']."</option>
-                            ";
+                          if($query && is_db_result($query)){
+                            while($row = $query->fetch_assoc()){
+                              echo "
+                                <option value='".$row['id']."'>".$row['description']."</option>
+                              ";
+                            }
                           }
                         ?>
                       </select>
@@ -119,10 +121,12 @@
                         <?php
                           $sql = "SELECT * FROM positions";
                           $query = $conn->query($sql);
-                          while($row = $query->fetch_assoc()){
-                            echo "
-                              <option value='".$row['id']."'>".$row['description']."</option>
-                            ";
+                          if($query && is_db_result($query)){
+                            while($row = $query->fetch_assoc()){
+                              echo "
+                                <option value='".$row['id']."'>".$row['description']."</option>
+                              ";
+                            }
                           }
                         ?>
                       </select>

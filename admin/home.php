@@ -53,7 +53,7 @@
               <?php
                 $sql = "SELECT * FROM positions";
                 $query = $conn->query($sql);
-                $num = ($query && $query instanceof mysqli_result) ? $query->num_rows : 0;
+                $num = ($query && is_db_result($query)) ? $query->num_rows : 0;
                 echo "<h3>".$num."</h3>";
               ?>
 
@@ -73,7 +73,7 @@
               <?php
                 $sql = "SELECT * FROM candidates";
                 $query = $conn->query($sql);
-                $num = ($query && $query instanceof mysqli_result) ? $query->num_rows : 0;
+                $num = ($query && is_db_result($query)) ? $query->num_rows : 0;
                 echo "<h3>".$num."</h3>";
               ?>
           
@@ -93,7 +93,7 @@
               <?php
                 $sql = "SELECT * FROM voters";
                 $query = $conn->query($sql);
-                $num = ($query && $query instanceof mysqli_result) ? $query->num_rows : 0;
+                $num = ($query && is_db_result($query)) ? $query->num_rows : 0;
                 echo "<h3>".$num."</h3>";
               ?>
              
@@ -113,7 +113,7 @@
               <?php
                 $sql = "SELECT * FROM votes GROUP BY voters_id";
                 $query = $conn->query($sql);
-                $num = ($query && $query instanceof mysqli_result) ? $query->num_rows : 0;
+                $num = ($query && is_db_result($query)) ? $query->num_rows : 0;
                 echo "<h3>".$num."</h3>";
               ?>
 
@@ -142,7 +142,7 @@
         $sql = "SELECT * FROM positions ORDER BY priority ASC";
         $query = $conn->query($sql);
         $inc = 2;
-        if($query && $query instanceof mysqli_result){
+        if($query && is_db_result($query)){
           while($row = $query->fetch_assoc()){
             $inc = ($inc == 2) ? 1 : $inc+1; 
             if($inc == 1) echo "<div class='row'>";
@@ -178,18 +178,18 @@
 <?php
   $sql = "SELECT * FROM positions ORDER BY priority ASC";
   $query = $conn->query($sql);
-  if($query && $query instanceof mysqli_result){
+  if($query && is_db_result($query)){
     while($row = $query->fetch_assoc()){
       $sql = "SELECT * FROM candidates WHERE position_id = '".$row['id']."'";
       $cquery = $conn->query($sql);
       $carray = array();
       $varray = array();
-      if($cquery && $cquery instanceof mysqli_result){
+      if($cquery && is_db_result($cquery)){
         while($crow = $cquery->fetch_assoc()){
           array_push($carray, $crow['lastname']);
           $sql = "SELECT * FROM votes WHERE candidate_id = '".$crow['id']."'";
           $vquery = $conn->query($sql);
-          $vnum = ($vquery && $vquery instanceof mysqli_result) ? $vquery->num_rows : 0;
+          $vnum = ($vquery && is_db_result($vquery)) ? $vquery->num_rows : 0;
           array_push($varray, $vnum);
         }
       }

@@ -58,7 +58,7 @@
 				    <?php
 				    	$sql = "SELECT * FROM votes WHERE voters_id = '".$conn->real_escape_string($voter['id'])."'";
 				    	$vquery = $conn->query($sql);
-				    	if($vquery && $vquery instanceof mysqli_result && $vquery->num_rows > 0){
+				    	if($vquery && is_db_result($vquery) && $vquery->num_rows > 0){
 				    		?>
 				    		<div class="text-center">
 					    		<h3>You have already voted for this election.</h3>
@@ -76,11 +76,11 @@
 				        			$candidate = '';
 				        			$sql = "SELECT * FROM positions ORDER BY priority ASC";
 									$query = $conn->query($sql);
-									if($query && $query instanceof mysqli_result){
+									if($query && is_db_result($query)){
 										while($row = $query->fetch_assoc()){
 											$sql = "SELECT * FROM candidates WHERE position_id='".$row['id']."'";
 											$cquery = $conn->query($sql);
-											if($cquery && $cquery instanceof mysqli_result){
+											if($cquery && is_db_result($cquery)){
 												while($crow = $cquery->fetch_assoc()){
 													$slug = slugify($row['description']);
 													$checked = '';

@@ -14,7 +14,7 @@
 			$sql_array = array();
 			$voter_id = $conn->real_escape_string($voter['id']);
 
-			if($query && $query instanceof mysqli_result){
+			if($query && is_db_result($query)){
 				while($row = $query->fetch_assoc()){
 					$position = slugify($row['description']);
 					$pos_id = (int)$row['id'];

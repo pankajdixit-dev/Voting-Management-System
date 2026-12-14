@@ -1,37 +1,82 @@
 <?php
 /**
- * Aiven Cloud MySQL & PHP 8.x Database Connection
+ * Database Connection Manager (Cloudflare D1 + Aiven/MySQL Fallback)
+ * PHP 8.2 Compatible
  */
+
+require_once __DIR__ . '/d1_driver.php';
+
+if (!function_exists('is_db_result')) {
+    function is_db_result($res) {
+        return is_object($res) && (($res instanceof mysqli_result) || ($res instanceof D1Result));
+    }
+}
+
+if (!function_exists('get_env_val')) {
+    function get_env_val($key, $default = '') {
+        $val = getenv($key);
+        if ($val !== false && $val !== '') {
+            return $val;
+        }
+        if (isset($_ENV[$key]) && $_ENV[$key] !== '') {
+            return $_ENV[$key];
+        }
+        if (isset($_SERVER[$key]) && $_SERVER[$key] !== '') {
+            return $_SERVER[$key];
+        }
+        return $default;
+    }
+}
 
 if (!class_exists('Database')) {
     class Database {
+        private $driver = 'mysql';
         private $server;
         private $port;
         private $username;
         private $password;
         private $db;
         private $ssl;
+
+        private $cfAccountId;
+        private $cfDatabaseId;
+        private $cfApiToken;
+
         public $conn;
 
         public function __construct() {
-            // PHP 8.x safe initialization in constructor (avoiding property default expression limits)
-            $this->server   = getenv('DB_SERVER') ?: (getenv('DB_HOST') ?: 'localhost');
-            $this->port     = (int)(getenv('DB_PORT') ?: 3306);
-            $this->username = getenv('DB_USERNAME') ?: (getenv('DB_USER') ?: 'root');
-            $this->password = getenv('DB_PASSWORD') !== false ? getenv('DB_PASSWORD') : (getenv('DB_PASS') !== false ? getenv('DB_PASS') : '');
-            $this->db       = getenv('DB_NAME') ?: 'votesystem';
+            $this->cfAccountId  = get_env_val('CF_ACCOUNT_ID');
+            $this->cfDatabaseId = get_env_val('CF_D1_DATABASE_ID');
+            $this->cfApiToken   = get_env_val('CF_API_TOKEN');
 
-            $sslEnv = getenv('DB_SSL');
-            if ($sslEnv !== false && $sslEnv !== '') {
+            if ($this->cfAccountId !== '' && $this->cfDatabaseId !== '' && $this->cfApiToken !== '') {
+                $this->driver = 'd1';
+                return;
+            }
+
+            // MySQL / Aiven fallback
+            $this->driver   = 'mysql';
+            $this->server   = get_env_val('DB_SERVER', get_env_val('DB_HOST', 'localhost'));
+            $this->port     = (int)get_env_val('DB_PORT', 3306);
+            $this->username = get_env_val('DB_USERNAME', get_env_val('DB_USER', 'root'));
+            $pass           = get_env_val('DB_PASSWORD', get_env_val('DB_PASS', ''));
+            $this->password = $pass;
+            $this->db       = get_env_val('DB_NAME', 'votesystem');
+
+            $sslEnv = get_env_val('DB_SSL');
+            if ($sslEnv !== '') {
                 $this->ssl = filter_var($sslEnv, FILTER_VALIDATE_BOOLEAN);
             } else {
-                // Auto-detect Aiven Cloud or custom 5-digit non-standard ports
                 $this->ssl = (strpos($this->server, 'aivencloud.com') !== false || $this->port != 3306);
             }
         }
 
         public function connect() {
-            // Disable strict reporting in PHP 8.1+ so failed queries return false instead of unhandled exceptions
+            if ($this->driver === 'd1') {
+                $this->conn = new D1Connection($this->cfAccountId, $this->cfDatabaseId, $this->cfApiToken);
+                return $this->conn;
+            }
+
             if (function_exists('mysqli_report')) {
                 mysqli_report(MYSQLI_REPORT_OFF);
             }
@@ -44,7 +89,6 @@ if (!class_exists('Database')) {
             $this->conn->options(MYSQLI_OPT_CONNECT_TIMEOUT, 10);
 
             if ($this->ssl) {
-                // Configure SSL connection for Aiven (require_secure_transport = ON)
                 $this->conn->ssl_set(NULL, NULL, NULL, NULL, NULL);
                 $flags = MYSQLI_CLIENT_SSL;
                 if (defined('MYSQLI_CLIENT_SSL_DONT_VERIFY_SERVER_CERT')) {
@@ -77,19 +121,19 @@ if (!class_exists('Database')) {
             return $this->conn;
         }
 
-        public function getServer() { return $this->server; }
-        public function getPort() { return $this->port; }
-        public function getUsername() { return $this->username; }
-        public function getPassword() { return $this->password; }
-        public function getDb() { return $this->db; }
-        public function isSsl() { return $this->ssl; }
+        public function getDriver() { return $this->driver; }
+        public function getServer() { return $this->driver === 'd1' ? 'api.cloudflare.com (D1)' : $this->server; }
+        public function getPort() { return $this->driver === 'd1' ? 443 : $this->port; }
+        public function getUsername() { return $this->driver === 'd1' ? $this->cfAccountId : $this->username; }
+        public function getDb() { return $this->driver === 'd1' ? $this->cfDatabaseId : $this->db; }
+        public function isSsl() { return $this->driver === 'd1' ? true : $this->ssl; }
     }
 }
 
 $dbInstance = new Database();
 $conn = $dbInstance->connect();
 
-if ($conn->connect_error) {
+if (!empty($conn->connect_error)) {
     $scriptName = basename($_SERVER['PHP_SELF'] ?? '');
     if ($scriptName !== 'db_setup.php') {
         $errorMsg = htmlspecialchars($conn->connect_error);
@@ -112,9 +156,9 @@ if ($conn->connect_error) {
         <body>
             <div class='card'>
                 <h2>Database Connection Failed</h2>
-                <p>Could not connect to MySQL server at <strong>".htmlspecialchars($dbInstance->getServer()).":".htmlspecialchars($dbInstance->getPort())."</strong>.</p>
+                <p>Could not connect to database at <strong>".htmlspecialchars($dbInstance->getServer())."</strong>.</p>
                 <div class='err-box'>".$errorMsg."</div>
-                <p style='margin-top:16px; font-size: 14px; color: #64748b;'>Make sure your Aiven MySQL environment variables (<code>DB_SERVER</code>, <code>DB_PORT</code>, <code>DB_USERNAME</code>, <code>DB_PASSWORD</code>, <code>DB_NAME</code>, <code>DB_SSL</code>) are configured correctly in Render dashboard.</p>
+                <p style='margin-top:16px; font-size: 14px; color: #64748b;'>Verify your Cloudflare D1 variables (<code>CF_API_TOKEN</code>, <code>CF_ACCOUNT_ID</code>, <code>CF_D1_DATABASE_ID</code>) in Render Dashboard.</p>
                 <a href='".$setupUrl."' class='btn'>Run Database Setup Tool &rarr;</a>
             </div>
         </body>
@@ -122,10 +166,12 @@ if ($conn->connect_error) {
         ");
     }
 } else {
-    // Auto-initialize tables and default admin on successful connection
-    if (file_exists(__DIR__ . '/auto_init.php')) {
+    $initMarker = sys_get_temp_dir() . '/vms_db_init_' . md5($dbInstance->getDriver() . ':' . $dbInstance->getDb());
+    if (!file_exists($initMarker) && file_exists(__DIR__ . '/auto_init.php')) {
         require_once __DIR__ . '/auto_init.php';
-        auto_init_database($conn);
+        if (auto_init_database($conn)) {
+            @file_put_contents($initMarker, date('c'));
+        }
     }
 }
 ?>

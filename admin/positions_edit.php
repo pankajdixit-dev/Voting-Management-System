@@ -2,9 +2,9 @@
 	include 'includes/session.php';
 
 	if(isset($_POST['edit'])){
-		$id = $_POST['id'];
-		$description = $_POST['description'];
-		$max_vote = $_POST['max_vote'];
+		$id = (int)$_POST['id'];
+		$description = $conn->real_escape_string($_POST['description']);
+		$max_vote = (int)$_POST['max_vote'];
 
 		$sql = "UPDATE positions SET description = '$description', max_vote = '$max_vote' WHERE id = '$id'";
 		if($conn->query($sql)){

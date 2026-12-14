@@ -2,12 +2,13 @@
 	include 'includes/session.php';
 
 	if(isset($_POST['add'])){
-		$firstname = $_POST['firstname'];
-		$lastname = $_POST['lastname'];
-		$password = password_hash($_POST['password'], PASSWORD_DEFAULT);
-		$filename = $_FILES['photo']['name'];
-		if(!empty($filename)){
-			move_uploaded_file($_FILES['photo']['tmp_name'], '../images/'.$filename);	
+		$firstname = $conn->real_escape_string($_POST['firstname']);
+		$lastname = $conn->real_escape_string($_POST['lastname']);
+		$password = $conn->real_escape_string(password_hash($_POST['password'], PASSWORD_DEFAULT));
+		$rawName = $_FILES['photo']['name'] ?? '';
+		$filename = $conn->real_escape_string($rawName);
+		if(!empty($rawName)){
+			move_uploaded_file($_FILES['photo']['tmp_name'], '../images/'.$rawName);	
 		}
 		//generate voters id
 		$set = '123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';

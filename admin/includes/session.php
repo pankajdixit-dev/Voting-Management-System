@@ -9,7 +9,7 @@
 
 	$sql = "SELECT * FROM admin WHERE id = '".$conn->real_escape_string($_SESSION['admin'])."'";
 	$query = $conn->query($sql);
-	$user = ($query && $query instanceof mysqli_result) ? $query->fetch_assoc() : null;
+	$user = ($query && is_db_result($query)) ? $query->fetch_assoc() : null;
 
 	if(!$user){
 		$user = [

@@ -60,7 +60,7 @@
                   <?php
                     $sql = "SELECT * FROM positions ORDER BY priority ASC";
                     $query = $conn->query($sql);
-                    if($query && $query instanceof mysqli_result){
+                    if($query && is_db_result($query)){
                       while($row = $query->fetch_assoc()){
                         echo "
                           <tr>

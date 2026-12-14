@@ -2,10 +2,11 @@
 	include 'includes/session.php';
 
 	if(isset($_POST['upload'])){
-		$id = $_POST['id'];
-		$filename = $_FILES['photo']['name'];
-		if(!empty($filename)){
-			move_uploaded_file($_FILES['photo']['tmp_name'], '../images/'.$filename);	
+		$id = (int)$_POST['id'];
+		$rawName = $_FILES['photo']['name'] ?? '';
+		$filename = $conn->real_escape_string($rawName);
+		if(!empty($rawName)){
+			move_uploaded_file($_FILES['photo']['tmp_name'], '../images/'.$rawName);	
 		}
 		
 		$sql = "UPDATE candidates SET photo = '$filename' WHERE id = '$id'";

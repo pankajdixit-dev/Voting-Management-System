@@ -8,7 +8,7 @@
 
 		$sql = "SELECT * FROM positions WHERE id='$id'";	
 		$query = $conn->query($sql);
-		$row = ($query && $query instanceof mysqli_result) ? $query->fetch_assoc() : null;
+		$row = ($query && is_db_result($query)) ? $query->fetch_assoc() : null;
 
 		if(!$row){
 			$output['error'] = true;

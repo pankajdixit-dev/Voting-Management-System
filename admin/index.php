@@ -10,7 +10,7 @@
         include_once 'includes/conn.php';
         if(isset($conn) && $conn && !$conn->connect_error){
             $chk = @$conn->query("SHOW TABLES LIKE 'admin'");
-            if(!$chk || !($chk instanceof mysqli_result) || $chk->num_rows == 0){
+            if(!$chk || !is_db_result($chk) || $chk->num_rows == 0){
                 $tableNotice = true;
             }
         }

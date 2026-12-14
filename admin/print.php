@@ -6,7 +6,7 @@
 	 	
 		$sql = "SELECT * FROM positions ORDER BY priority ASC";
         $query = $conn->query($sql);
-        if($query && $query instanceof mysqli_result){
+        if($query && is_db_result($query)){
 	        while($row = $query->fetch_assoc()){
 	        	$id = $row['id'];
 	        	$contents .= '
@@ -21,11 +21,11 @@
 
 	        	$sql = "SELECT * FROM candidates WHERE position_id = '$id' ORDER BY lastname ASC";
 	    		$cquery = $conn->query($sql);
-	    		if($cquery && $cquery instanceof mysqli_result){
+	    		if($cquery && is_db_result($cquery)){
 		    		while($crow = $cquery->fetch_assoc()){
 		    			$sql = "SELECT * FROM votes WHERE candidate_id = '".$crow['id']."'";
 		      			$vquery = $conn->query($sql);
-		      			$votes = ($vquery && $vquery instanceof mysqli_result) ? $vquery->num_rows : 0;
+		      			$votes = ($vquery && is_db_result($vquery)) ? $vquery->num_rows : 0;
 
 		      			$contents .= '
 		      				<tr>

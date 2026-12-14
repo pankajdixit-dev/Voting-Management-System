@@ -8,7 +8,7 @@
 	$sql = "SELECT * FROM positions";
 	$query = $conn->query($sql);
 
-	if($query && $query instanceof mysqli_result){
+	if($query && is_db_result($query)){
 		while($row = $query->fetch_assoc()){
 			$position = slugify($row['description']);
 			$pos_id = $row['id'];
@@ -24,7 +24,7 @@
 								$values = $conn->real_escape_string($values);
 								$sql = "SELECT * FROM candidates WHERE id = '$values'";
 								$cmquery = $conn->query($sql);
-								if($cmquery && $cmquery instanceof mysqli_result && ($cmrow = $cmquery->fetch_assoc())){
+								if($cmquery && is_db_result($cmquery) && ($cmrow = $cmquery->fetch_assoc())){
 									$output['list'] .= "
 										<div class='row votelist'>
 					                      	<span class='col-sm-4'><span class='pull-right'><b>".htmlspecialchars($row['description'])." :</b></span></span> 
@@ -41,7 +41,7 @@
 					$candidate = $conn->real_escape_string($_POST[$position]);
 					$sql = "SELECT * FROM candidates WHERE id = '$candidate'";
 					$csquery = $conn->query($sql);
-					if($csquery && $csquery instanceof mysqli_result && ($csrow = $csquery->fetch_assoc())){
+					if($csquery && is_db_result($csquery) && ($csrow = $csquery->fetch_assoc())){
 						$output['list'] .= "
 							<div class='row votelist'>
 		                      	<span class='col-sm-4'><span class='pull-right'><b>".htmlspecialchars($row['description'])." :</b></span></span> 

@@ -1,107 +1,88 @@
 <?php
 /**
- * Voting Management System - 1-Click Aiven Cloud MySQL Importer & Health Inspector
+ * Voting Management System - 1-Click Database Importer & Health Inspector
+ * Supports Cloudflare D1 (SQLite Edge) & MySQL
  */
 error_reporting(E_ALL);
 ini_set('display_errors', 1);
 
-// Disable strict reporting in PHP 8.1+ for safe diagnostics
-if (function_exists('mysqli_report')) {
-    mysqli_report(MYSQLI_REPORT_OFF);
-}
+require_once __DIR__ . '/includes/conn.php';
+require_once __DIR__ . '/includes/auto_init.php';
 
-// Read database parameters from Environment Variables
-$db_server   = getenv('DB_SERVER') ?: (getenv('DB_HOST') ?: 'localhost');
-$db_port     = (int)(getenv('DB_PORT') ?: 3306);
-$db_username = getenv('DB_USERNAME') ?: (getenv('DB_USER') ?: 'root');
-$db_password = getenv('DB_PASSWORD') !== false ? getenv('DB_PASSWORD') : (getenv('DB_PASS') !== false ? getenv('DB_PASS') : '');
-$db_name     = getenv('DB_NAME') ?: 'votesystem';
+$driver = $dbInstance->getDriver();
+$isD1   = ($driver === 'd1');
 
-$sslEnv = getenv('DB_SSL');
-if ($sslEnv !== false && $sslEnv !== '') {
-    $db_ssl = filter_var($sslEnv, FILTER_VALIDATE_BOOLEAN);
-} else {
-    // Auto-detect Aiven Cloud or custom 5-digit non-standard ports
-    $db_ssl = (strpos($db_server, 'aivencloud.com') !== false || $db_port != 3306);
-}
-
-// Attempt connection
-$conn = mysqli_init();
-$conn_status = false;
-$conn_error = '';
-$ssl_cipher = 'None';
+$start_time     = microtime(true);
+$conn_status    = false;
+$conn_error     = '';
+$ssl_cipher     = 'None';
 $server_version = 'Unknown';
-$start_time = microtime(true);
 
-if ($conn) {
-    $conn->options(MYSQLI_OPT_CONNECT_TIMEOUT, 10);
-    if ($db_ssl) {
-        $conn->ssl_set(NULL, NULL, NULL, NULL, NULL);
-        $flags = MYSQLI_CLIENT_SSL;
-        if (defined('MYSQLI_CLIENT_SSL_DONT_VERIFY_SERVER_CERT')) {
-            $flags |= MYSQLI_CLIENT_SSL_DONT_VERIFY_SERVER_CERT;
+if (!empty($conn->connect_error)) {
+    $conn_error = $conn->connect_error;
+} else {
+    if ($isD1) {
+        if ($conn->ping()) {
+            $conn_status = true;
+            $server_version = 'Cloudflare D1 (SQLite)';
+            $ssl_cipher = 'HTTPS TLS 1.3 (REST API)';
+        } else {
+            $conn_error = $conn->error ?: 'Failed to reach Cloudflare D1 API.';
         }
-        $conn_status = @$conn->real_connect($db_server, $db_username, $db_password, $db_name, $db_port, NULL, $flags);
     } else {
-        $conn_status = @$conn->real_connect($db_server, $db_username, $db_password, $db_name, $db_port);
-    }
-
-    if ($conn_status && !$conn->connect_errno) {
-        $conn->set_charset("utf8mb4");
-        $server_version = $conn->server_info;
+        $conn_status = true;
+        $server_version = 'MySQL ' . ($conn->server_info ?? 'Unknown');
         $ssl_res = @$conn->query("SHOW STATUS LIKE 'Ssl_cipher'");
         if ($ssl_res && $row = $ssl_res->fetch_assoc()) {
-            $ssl_cipher = !empty($row['Value']) ? $row['Value'] : ($db_ssl ? 'SSL Active' : 'Disabled');
+            $ssl_cipher = !empty($row['Value']) ? $row['Value'] : ($dbInstance->isSsl() ? 'SSL Active' : 'Disabled');
         }
-    } else {
-        $conn_error = $conn->connect_error ?: mysqli_connect_error();
     }
-} else {
-    $conn_error = 'Failed to initialize mysqli extension.';
 }
 $latency = round((microtime(true) - $start_time) * 1000, 2);
 
 // Handle POST Actions (Import / Reset)
 $action_result = null;
-require_once __DIR__ . '/includes/auto_init.php';
+$initMarker = sys_get_temp_dir() . '/vms_db_init_' . md5($dbInstance->getDriver() . ':' . $dbInstance->getDb());
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $conn_status) {
     $action = $_POST['action'];
 
     if ($action === 'import') {
         auto_init_database($conn, true);
+        @file_put_contents($initMarker, date('c'));
         $action_result = [
             'type' => 'success',
-            'msg' => "Database successfully imported and verified! All 5 tables created and default Admin (admin / admin) is ready."
+            'msg' => "Database successfully imported and verified on " . ($isD1 ? "Cloudflare D1" : "MySQL") . "! All 5 tables created, sample data loaded, and Admin (admin / admin) is ready."
         ];
     } elseif ($action === 'reset') {
-        @$conn->query("SET FOREIGN_KEY_CHECKS = 0;");
+        if (!$isD1) @$conn->query("SET FOREIGN_KEY_CHECKS = 0;");
         $dropTables = ['votes', 'candidates', 'positions', 'voters', 'admin'];
         foreach ($dropTables as $t) {
             @$conn->query("DROP TABLE IF EXISTS `{$t}`");
         }
-        @$conn->query("SET FOREIGN_KEY_CHECKS = 1;");
-        $action_result = ['type' => 'warning', 'msg' => "All existing project tables dropped. You can now perform a fresh 1-Click Import."];
+        if (!$isD1) @$conn->query("SET FOREIGN_KEY_CHECKS = 1;");
+        @unlink($initMarker);
+        $action_result = ['type' => 'warning', 'msg' => "All existing project tables dropped. Click '1-Click Database Import' to re-populate."];
     }
 }
 
-// Inspect tables if connected - auto initialize if tables missing
+// Inspect tables if connected
 $existing_tables = [];
 $admin_user = null;
 $required_tables = ['admin', 'voters', 'positions', 'candidates', 'votes'];
 $missing_tables = [];
 
 if ($conn_status) {
-    // Auto-create schema if admin table is missing
     $testAdmin = @$conn->query("SHOW TABLES LIKE 'admin'");
-    if (!$testAdmin || !($testAdmin instanceof mysqli_result) || $testAdmin->num_rows == 0) {
+    if ((!$testAdmin || !is_db_result($testAdmin) || $testAdmin->num_rows == 0) && ($_POST['action'] ?? '') !== 'reset') {
         auto_init_database($conn, false);
     }
+
     $t_res = @$conn->query("SHOW TABLES");
-    if ($t_res && $t_res instanceof mysqli_result) {
+    if ($t_res && is_db_result($t_res)) {
         while ($t_row = $t_res->fetch_array()) {
             $tbl = $t_row[0];
-            $c_res = @$conn->query("SELECT COUNT(*) FROM `{$tbl}`");
+            $c_res = @$conn->query("SELECT COUNT(*) AS cnt FROM `{$tbl}`");
             $rows_count = 0;
             if ($c_res && $crow = $c_res->fetch_array()) {
                 $rows_count = $crow[0];
@@ -118,7 +99,7 @@ if ($conn_status) {
 
     if (isset($existing_tables['admin'])) {
         $a_res = @$conn->query("SELECT * FROM admin WHERE username = 'admin' LIMIT 1");
-        if ($a_res && $a_res instanceof mysqli_result && $a_res->num_rows > 0) {
+        if ($a_res && is_db_result($a_res) && $a_res->num_rows > 0) {
             $admin_user = $a_res->fetch_assoc();
         }
     }
@@ -129,7 +110,7 @@ if ($conn_status) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Aiven MySQL Installer &amp; Health Inspector - Voting System</title>
+    <title>Cloudflare D1 &amp; Database Health Inspector - Voting System</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css">
     <style>
         :root {
@@ -152,24 +133,10 @@ if ($conn_status) {
             padding: 30px 15px;
             line-height: 1.5;
         }
-        .container {
-            max-width: 960px;
-            margin: 0 auto;
-        }
-        .header {
-            text-align: center;
-            margin-bottom: 25px;
-        }
-        .header h1 {
-            font-size: 26px;
-            font-weight: 700;
-            color: var(--text-main);
-        }
-        .header p {
-            color: var(--text-muted);
-            margin-top: 6px;
-            font-size: 15px;
-        }
+        .container { max-width: 960px; margin: 0 auto; }
+        .header { text-align: center; margin-bottom: 25px; }
+        .header h1 { font-size: 26px; font-weight: 700; color: var(--text-main); }
+        .header p { color: var(--text-muted); margin-top: 6px; font-size: 15px; }
         .card {
             background: var(--card-bg);
             border: 1px solid var(--border);
@@ -186,117 +153,45 @@ if ($conn_status) {
             align-items: center;
             justify-content: space-between;
         }
-        .grid-2 {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 15px;
-        }
-        @media(max-width: 768px) {
-            .grid-2 { grid-template-columns: 1fr; }
-        }
-        .stat-item {
-            background: #f1f5f9;
-            padding: 12px 16px;
-            border-radius: 8px;
-        }
-        .stat-label {
-            font-size: 12px;
-            color: var(--text-muted);
-            text-transform: uppercase;
-            font-weight: 600;
-            letter-spacing: 0.5px;
-        }
-        .stat-value {
-            font-size: 15px;
-            font-weight: 600;
-            margin-top: 4px;
-            word-break: break-all;
-        }
-        .badge {
-            display: inline-block;
-            padding: 4px 10px;
-            border-radius: 9999px;
-            font-size: 12px;
-            font-weight: 600;
-        }
+        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+        @media(max-width: 768px) { .grid-2 { grid-template-columns: 1fr; } }
+        .stat-item { background: #f1f5f9; padding: 12px 16px; border-radius: 8px; }
+        .stat-label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; font-weight: 600; letter-spacing: 0.5px; }
+        .stat-value { font-size: 15px; font-weight: 600; margin-top: 4px; word-break: break-all; }
+        .badge { display: inline-block; padding: 4px 10px; border-radius: 9999px; font-size: 12px; font-weight: 600; }
         .badge-success { background: #dcfce7; color: #15803d; }
         .badge-danger { background: #fee2e2; color: #b91c1c; }
         .badge-warning { background: #fef3c7; color: #b45309; }
         .badge-info { background: #e0f2fe; color: #0369a1; }
-        .alert {
-            padding: 14px 18px;
-            border-radius: 8px;
-            margin-bottom: 20px;
-            font-size: 14px;
-        }
+        .alert { padding: 14px 18px; border-radius: 8px; margin-bottom: 20px; font-size: 14px; }
         .alert-success { background: #dcfce7; border: 1px solid #bbf7d0; color: #166534; }
         .alert-danger { background: #fee2e2; border: 1px solid #fecaca; color: #991b1b; }
         .alert-warning { background: #fef3c7; border: 1px solid #fde68a; color: #92400e; }
-        .table {
-            width: 100%;
-            border-collapse: collapse;
-            margin-top: 10px;
-            font-size: 14px;
-        }
-        .table th, .table td {
-            padding: 10px 14px;
-            text-align: left;
-            border-bottom: 1px solid var(--border);
-        }
-        .table th {
-            background: #f8fafc;
-            font-weight: 600;
-            color: var(--text-muted);
-        }
+        .table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+        .table th, .table td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--border); }
+        .table th { background: #f8fafc; font-weight: 600; color: var(--text-muted); }
         .btn {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            gap: 8px;
-            padding: 10px 20px;
-            border-radius: 8px;
-            font-size: 14px;
-            font-weight: 600;
-            cursor: pointer;
-            border: none;
-            text-decoration: none;
-            transition: all 0.2s ease;
+            display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+            padding: 10px 20px; border-radius: 8px; font-size: 14px; font-weight: 600;
+            cursor: pointer; border: none; text-decoration: none; transition: all 0.2s ease;
         }
         .btn-primary { background: var(--primary); color: #fff; }
         .btn-primary:hover { background: var(--primary-hover); }
         .btn-success { background: var(--success); color: #fff; }
         .btn-success:hover { background: #15803d; }
-        .btn-danger { background: var(--danger); color: #fff; }
-        .btn-danger:hover { background: #b91c1c; }
-        .btn-outline {
-            background: transparent;
-            border: 1px solid var(--border);
-            color: var(--text-main);
-        }
+        .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text-main); }
         .btn-outline:hover { background: #f1f5f9; }
-        .actions-bar {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 12px;
-            align-items: center;
-            margin-top: 15px;
-        }
+        .actions-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 15px; }
         .env-code {
-            background: #1e293b;
-            color: #f8fafc;
-            padding: 14px;
-            border-radius: 8px;
-            font-family: Courier, monospace;
-            font-size: 13px;
-            line-height: 1.6;
-            overflow-x: auto;
+            background: #1e293b; color: #f8fafc; padding: 14px; border-radius: 8px;
+            font-family: Courier, monospace; font-size: 13px; line-height: 1.6; overflow-x: auto;
         }
     </style>
 </head>
 <body>
 <div class="container">
     <div class="header">
-        <h1><i class="fa fa-database" style="color:var(--primary);"></i> Voting System - Aiven MySQL Setup</h1>
+        <h1><i class="fa fa-database" style="color:var(--primary);"></i> Voting System - <?php echo $isD1 ? 'Cloudflare D1' : 'MySQL'; ?> Setup</h1>
         <p>1-Click Cloud Database Importer &amp; Health Inspector for Render Deployment</p>
     </div>
 
@@ -309,7 +204,7 @@ if ($conn_status) {
     <!-- Connection Status Card -->
     <div class="card">
         <div class="card-title">
-            <span>Aiven MySQL Connection Health</span>
+            <span><?php echo $isD1 ? 'Cloudflare D1 Connection Health' : 'MySQL Connection Health'; ?></span>
             <?php if ($conn_status): ?>
                 <span class="badge badge-success"><i class="fa fa-check-circle"></i> CONNECTED</span>
             <?php else: ?>
@@ -320,40 +215,36 @@ if ($conn_status) {
         <?php if (!$conn_status): ?>
             <div class="alert alert-danger">
                 <strong>Connection Error:</strong> <?php echo htmlspecialchars($conn_error); ?><br>
-                <span style="font-size:13px; color:#7f1d1d;">Please verify your Aiven Cloud MySQL credentials configured in your Render service environment variables.</span>
+                <span style="font-size:13px; color:#7f1d1d;">Please verify your Cloudflare D1 credentials configured in Render service environment variables.</span>
             </div>
         <?php endif; ?>
 
         <div class="grid-2">
             <div class="stat-item">
-                <div class="stat-label">Host / Server</div>
-                <div class="stat-value"><?php echo htmlspecialchars($db_server); ?></div>
+                <div class="stat-label">Database Driver / Endpoint</div>
+                <div class="stat-value"><?php echo htmlspecialchars($dbInstance->getServer()); ?> <span class="badge badge-info"><?php echo strtoupper($driver); ?></span></div>
             </div>
             <div class="stat-item">
-                <div class="stat-label">Port</div>
-                <div class="stat-value"><?php echo htmlspecialchars($db_port); ?> <?php if ($db_port != 3306) echo '<span class="badge badge-info">Custom Aiven Port</span>'; ?></div>
+                <div class="stat-label"><?php echo $isD1 ? 'Database ID' : 'Database Name'; ?></div>
+                <div class="stat-value"><?php echo htmlspecialchars($dbInstance->getDb()); ?></div>
             </div>
             <div class="stat-item">
-                <div class="stat-label">Database Name</div>
-                <div class="stat-value"><?php echo htmlspecialchars($db_name); ?></div>
+                <div class="stat-label"><?php echo $isD1 ? 'Account ID' : 'Username'; ?></div>
+                <div class="stat-value"><?php echo htmlspecialchars($dbInstance->getUsername()); ?></div>
             </div>
             <div class="stat-item">
-                <div class="stat-label">Username</div>
-                <div class="stat-value"><?php echo htmlspecialchars($db_username); ?></div>
-            </div>
-            <div class="stat-item">
-                <div class="stat-label">SSL Encryption (require_secure_transport)</div>
+                <div class="stat-label">Transport Security</div>
                 <div class="stat-value">
-                    <?php if ($db_ssl): ?>
-                        <span class="badge badge-success"><i class="fa fa-lock"></i> Enabled (<?php echo htmlspecialchars($ssl_cipher); ?>)</span>
-                    <?php else: ?>
-                        <span class="badge badge-warning"><i class="fa fa-unlock"></i> Disabled</span>
-                    <?php endif; ?>
+                    <span class="badge badge-success"><i class="fa fa-lock"></i> <?php echo htmlspecialchars($ssl_cipher); ?></span>
                 </div>
             </div>
             <div class="stat-item">
-                <div class="stat-label">Latency / Version</div>
-                <div class="stat-value"><?php echo $latency; ?> ms &bull; MySQL <?php echo htmlspecialchars($server_version); ?></div>
+                <div class="stat-label">Latency / Engine</div>
+                <div class="stat-value"><?php echo $latency; ?> ms &bull; <?php echo htmlspecialchars($server_version); ?></div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-label">Port</div>
+                <div class="stat-value"><?php echo htmlspecialchars($dbInstance->getPort()); ?></div>
             </div>
         </div>
     </div>
@@ -398,7 +289,7 @@ if ($conn_status) {
                 </tbody>
             </table>
         <?php else: ?>
-            <p style="color:var(--text-muted); margin-bottom: 12px;">No tables found in database <code><?php echo htmlspecialchars($db_name); ?></code>. Click the 1-Click Import button below to install all tables, positions, candidates, sample voters, and default admin.</p>
+            <p style="color:var(--text-muted); margin-bottom: 12px;">No tables found. Click the 1-Click Import button below to install all tables, positions, candidates, sample voters, and default admin.</p>
         <?php endif; ?>
 
         <!-- Admin Account Check -->
@@ -418,10 +309,10 @@ if ($conn_status) {
 
         <!-- 1-Click Actions Bar -->
         <div class="actions-bar">
-            <form method="POST" onsubmit="return confirm('Do you want to import/populate database from votesystem.sql?');">
+            <form method="POST" onsubmit="return confirm('Do you want to import/populate database with all tables and seed data?');">
                 <input type="hidden" name="action" value="import">
                 <button type="submit" class="btn btn-primary">
-                    <i class="fa fa-download"></i> 1-Click Aiven Database Import
+                    <i class="fa fa-download"></i> 1-Click Database Import
                 </button>
             </form>
 
@@ -448,19 +339,16 @@ if ($conn_status) {
     <!-- Environment Variables Guide Card -->
     <div class="card">
         <div class="card-title">
-            <span>Render Environment Variables Reference</span>
+            <span>Render Environment Variables (Cloudflare D1)</span>
             <span class="badge badge-info">Config Guide</span>
         </div>
         <p style="font-size: 14px; color: var(--text-muted); margin-bottom: 12px;">
             Set these environment variables in your Render Dashboard (under <strong>Service &rarr; Environment</strong>):
         </p>
         <div class="env-code">
-DB_SERVER = &lt;your-aiven-project&gt;.aivencloud.com
-DB_PORT = 26284
-DB_USERNAME = avnadmin
-DB_PASSWORD = &lt;your-aiven-mysql-password&gt;
-DB_NAME = defaultdb (or votesystem)
-DB_SSL = true
+CF_API_TOKEN = &lt;your-cloudflare-api-token&gt;
+CF_ACCOUNT_ID = &lt;your-cloudflare-account-id&gt;
+CF_D1_DATABASE_ID = &lt;your-cloudflare-d1-database-id&gt;
 PORT = 10000
         </div>
     </div>

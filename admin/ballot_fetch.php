@@ -4,7 +4,7 @@
 
 	$sql = "SELECT * FROM positions";
 	$pquery = $conn->query($sql);
-	$total_positions = ($pquery && $pquery instanceof mysqli_result) ? $pquery->num_rows : 0;
+	$total_positions = ($pquery && is_db_result($pquery)) ? $pquery->num_rows : 0;
 
 	$output = '';
 	$candidate = '';
@@ -12,13 +12,13 @@
 	$sql = "SELECT * FROM positions ORDER BY priority ASC";
 	$query = $conn->query($sql);
 	$num = 1;
-	if($query && $query instanceof mysqli_result){
+	if($query && is_db_result($query)){
 		while($row = $query->fetch_assoc()){
 			$input = ($row['max_vote'] > 1) ? '<input type="checkbox" class="flat-red '.slugify($row['description']).'" name="'.slugify($row['description'])."[]".'">' : '<input type="radio" class="flat-red '.slugify($row['description']).'" name="'.slugify($row['description']).'">';
 
 			$sql = "SELECT * FROM candidates WHERE position_id='".$row['id']."'";
 			$cquery = $conn->query($sql);
-			if($cquery && $cquery instanceof mysqli_result){
+			if($cquery && is_db_result($cquery)){
 				while($crow = $cquery->fetch_assoc()){
 					$image = (!empty($crow['photo'])) ? '../images/'.$crow['photo'] : '../images/profile.jpg';
 					$candidate .= '

@@ -63,7 +63,7 @@
                   <?php
                     $sql = "SELECT *, candidates.id AS canid FROM candidates LEFT JOIN positions ON positions.id=candidates.position_id ORDER BY positions.priority ASC";
                     $query = $conn->query($sql);
-                    if($query && $query instanceof mysqli_result){
+                    if($query && is_db_result($query)){
                       while($row = $query->fetch_assoc()){
                         $image = (!empty($row['photo'])) ? '../images/'.$row['photo'] : '../images/profile.jpg';
                         echo "

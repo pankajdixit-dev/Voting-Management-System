@@ -60,7 +60,7 @@
                   <?php
                     $sql = "SELECT *, candidates.firstname AS canfirst, candidates.lastname AS canlast, voters.firstname AS votfirst, voters.lastname AS votlast FROM votes LEFT JOIN positions ON positions.id=votes.position_id LEFT JOIN candidates ON candidates.id=votes.candidate_id LEFT JOIN voters ON voters.id=votes.voters_id ORDER BY positions.priority ASC";
                     $query = $conn->query($sql);
-                    if($query && $query instanceof mysqli_result){
+                    if($query && is_db_result($query)){
                       while($row = $query->fetch_assoc()){
                         echo "
                           <tr>

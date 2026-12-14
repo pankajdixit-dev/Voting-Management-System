@@ -6,13 +6,13 @@
 
 		$sql = "SELECT * FROM positions";
 		$pquery = $conn->query($sql);
-		$total = ($pquery && $pquery instanceof mysqli_result) ? $pquery->num_rows : 0;
+		$total = ($pquery && is_db_result($pquery)) ? $pquery->num_rows : 0;
 
 		$output = array('error'=>false);
 
 		$sql = "SELECT * FROM positions WHERE id='$id'";	
 		$query = $conn->query($sql);
-		$row = ($query && $query instanceof mysqli_result) ? $query->fetch_assoc() : null;
+		$row = ($query && is_db_result($query)) ? $query->fetch_assoc() : null;
 
 		if(!$row){
 			$output['error'] = true;

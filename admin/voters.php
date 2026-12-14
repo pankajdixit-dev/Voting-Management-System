@@ -61,7 +61,7 @@
                   <?php
                     $sql = "SELECT * FROM voters";
                     $query = $conn->query($sql);
-                    if($query && $query instanceof mysqli_result){
+                    if($query && is_db_result($query)){
                       while($row = $query->fetch_assoc()){
                         $image = (!empty($row['photo'])) ? '../images/'.$row['photo'] : '../images/profile.jpg';
                         echo "
